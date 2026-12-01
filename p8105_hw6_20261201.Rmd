@@ -6,5 +6,106 @@ output: github_document
 
 ```{r setup, include=FALSE}
 knitr::opts_chunk$set(echo = TRUE)
+
+library(tidyverse)
+library(modelr)
+library(broom)
+library(ggplot2)
+library(p8105.datasets)
+library(patchwork)
 ```
 
+## Problem 2  
+
+```{r bootstrap simulation, cache=TRUE}
+
+central_park_df <- weather_df |> 
+  filter(name == "CentralPark_NY")
+
+boot_strap_centralPark <- 
+  central_park_df |> 
+  modelr::bootstrap(n = 5000) |> 
+  mutate(
+    models = map(strap, \(df) lm(tmax ~ tmin + prcp, data = df)),
+    glance = map(models, glance),
+    tidy = map(models, tidy)
+  ) |> 
+  mutate(
+    r_squared = map_dbl(glance, \(df) pull(df, r.squared)),
+    beta1_hat = map_dbl(tidy, \(df){
+      b1_hat = df |> filter(term == "tmin") |> pull(estimate)
+      return(b1_hat)
+    }),
+    beta2_hat = map_dbl(tidy, \(df){
+      b2_hat = df |> filter(term == "prcp") |> pull(estimate)
+      return(b2_hat)
+    }),
+    beta_hat_ratio = map_dbl(tidy, \(df){
+      b1_hat = df |> filter(term == "tmin") |> pull(estimate)
+      b2_hat = df |> filter(term == "prcp") |> pull(estimate)
+      return(b1_hat/b2_hat)
+    })
+  ) |> 
+  select(.id, r_squared, beta_hat_ratio, beta1_hat, beta2_hat)
+  
+
+```
+
+plot the distribution  
+
+```{r distirbution plotted out, cache=TRUE}
+plot <- 
+  boot_strap_centralPark |>
+    pivot_longer(
+      cols = c(r_squared, beta_hat_ratio),
+      names_to = "statistics",
+      values_to = "estimate"
+    ) |>
+    ggplot(aes(x = estimate)) +
+    geom_histogram(bins = 50, fill = "#4682B4", color = "white")   +
+    facet_wrap(~ statistics, scales = "free") +
+    labs(
+      title = "Bootstrap Distributions (5,000 Samples)",
+      x = "Bootstrap Estimate",
+      y = "Count"
+    ) +
+    theme_minimal()
+```
+
+zoom in left panel (beta_hat_ratio):  
+
+```{r outliers check}
+boot_strap_centralPark |> 
+  pull(beta_hat_ratio) |> 
+  quantile()
+
+boot_strap_centralPark |>
+  summarise(
+    n_below_neg5000 = sum(beta_hat_ratio < -5000),
+    n_above_pos5000 = sum(beta_hat_ratio > 5000),
+    n_positive      = sum(beta_hat_ratio > 0),
+    pct_outside_5k  = mean(!between(beta_hat_ratio, -5000,   5000)) * 100
+  )
+```
+
+4.67% of beta hat ratios lie outside [-5000, 5000], meaning that 95.3% of beta hat ratios fall between [-5000, 5000]. I will limit the x axis from -5000 to 5000 and zoom in the beta hat ratio panel.  
+
+```{r beta hat ratio zoom in}
+beta_hat_ratio_zoom <- 
+  boot_strap_centralPark |>
+  filter(between(beta_hat_ratio, -5000, 5000)) |>
+  ggplot(aes(x = beta_hat_ratio)) +
+  geom_histogram(bins = 50, fill = "steelblue", color = "white") +
+  labs(
+    title = "Central Range (-5,000 to 5,000; ~95.3% of Samples)",
+    x = expression(hat(beta)[1] / hat(beta)[2]),
+    y = "Count"
+  ) +
+  theme_minimal()
+
+
+plot / beta_hat_ratio_zoom
+```
+
+- From 5000 samples of the Central Park weather data, $r^2$ is a bell-shape, almost symmetric and normal but slightly left skewed. It centers at around 0.915, which means the linear regression model explains about 91.5% of the total variation around the mean in tmax.
+- The distribution of $\hat{\beta}$ ratio has a median of -498. The distribution is heavily left skewed because of extreme values like $5 \times 10^-6$ and $7 \times 10^6$ 
