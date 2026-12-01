@@ -108,4 +108,4 @@ plot / beta_hat_ratio_zoom
 ```
 
 - From 5000 samples of the Central Park weather data, $r^2$ is a bell-shape, almost symmetric and normal but slightly left skewed. It centers at around 0.915, which means the linear regression model explains about 91.5% of the total variation around the mean in tmax.
-- The distribution of $\hat{\beta}$ ratio has a median of -498. The distribution is heavily left skewed because of extreme values like $5 \times 10^-6$ and $7 \times 10^6$ 
+- The distribution of $\hat{\beta}$ ratio has a median of -498. The distribution is heavily left skewed because of extreme values like $5 \times 10^-6$ and $7 \times 10^6$ and beta 2 hat are all very close to 0. 
