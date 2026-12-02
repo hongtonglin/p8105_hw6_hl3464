@@ -95,7 +95,7 @@ beta_hat_ratio_zoom <-
   boot_strap_centralPark |>
   filter(between(beta_hat_ratio, -5000, 5000)) |>
   ggplot(aes(x = beta_hat_ratio)) +
-  geom_histogram(bins = 50, fill = "steelblue", color = "white") +
+  geom_histogram(bins = 50, fill = "#4682B4", color = "white") +
   labs(
     title = "Central Range (-5,000 to 5,000; ~95.3% of Samples)",
     x = expression(hat(beta)[1] / hat(beta)[2]),
@@ -114,11 +114,104 @@ plot / beta_hat_ratio_zoom
 
 ## Problem 3  
 
-```{r load and clean birthweight data file}
+load and inspect the birthweight data  
+
+```{r load and clean birthweight data file, message = FALSE}
 birthwt_df <- read_csv("birthweight.csv") |> 
   janitor::clean_names() |> 
   mutate(
-    babysex = recode(babysex, "1" ~ "male")
-  )
+    babysex = recode_values(babysex, 1 ~ "male", 2 ~ "female"),
+    babysex = as.factor(babysex),
+    frace = recode_values(
+      frace,
+      1 ~ "White",
+      2 ~ "Black", 
+      3 ~ "Asian",
+      4 ~ "Puerto_Rican",
+      8 ~ "Other",
+      9 ~ "Unknown"
+    ),
+    frace = as.factor(frace),
+    mrace = recode_values(
+      mrace,
+      1 ~ "White",
+      2 ~ "Black", 
+      3 ~ "Asian",
+      4 ~ "Puerto_Rican",
+      8 ~ "Other",
+      9 ~ "Unknown"
+    ),
+    mrace = as.factor(mrace)
+    )
+
+colSums(is.na(birthwt_df))
 ```
 
+propose a regression model  
+```{r regression model}
+bwt_model <- lm(
+  bwt ~ gaweeks + momage + mrace + smoken + malform,
+  data = birthwt_df
+)
+
+broom::tidy(bwt_model) |> 
+  knitr::kable()
+```
+
+This model is based on a baby's gestation weeks and whether the baby has malformation or not, and mom's delivery age, mom's race, and the average number of cigarettes smoked per day during pregnancy. I select these factors because I believe mom's biological factors and health conditions (age, race, smoking frequency) and baby's gestation weeks and malformation presence are probably the most important factors for a baby's weight. Other factors like baby's head circumference and length might also be predicted by these factors.  
+
+```{r residuals vs. fitted values plot}
+birthwt_df |> 
+  add_predictions(bwt_model) |> 
+  add_residuals(bwt_model) |> 
+  relocate(c(pred, resid)) |>
+  ggplot(aes(x = pred, y= resid)) + 
+  geom_point(alpha = 0.3, size = 0.7, color = "#4682B4") + 
+  geom_hline(yintercept = 0, linetype = "dashed", color = "red") + 
+  labs(
+    title = "Residuals vs. Fitted Values (Proposed Model)",
+    x = "Fitted or Predicted Birthweight (grams)",
+    y = "Residuals (grams)"
+  ) +
+  theme_minimal()
+```
+
+When the predicted birth weight is smaller than 2500 grams, the residuals don't seem to spread uniformly. It is hard to tell if variance is constant across this birth weight range.  
+
+  
+Model comparisons  
+
+```{r model comparisons, rmse comparison}
+# --- split the data into train and test data ---
+cv_df <- crossv_mc(birthwt_df, n = 100) |> 
+  mutate(
+    train = map(train, as_tibble),
+    test = map(test, as_tibble)
+  )
+  
+# --- fit the models, calculate RMSE for each split ---
+cv_results <- cv_df |> 
+  mutate(
+    mod_proposed    = map(train, \(df) lm(bwt ~ gaweeks + momage + mrace + smoken + malform, data = df)),
+    mod_main        = map(train, \(df) lm(bwt ~ blength + gaweeks, data = df)),
+    mod_interaction = map(train, \(df) lm(bwt ~ bhead + blength + babysex + bhead*blength + blength*babysex + bhead*babysex + bhead*blength*babysex,data = df))
+  ) |> 
+  mutate(
+    rmse_proposed    = map2_dbl(mod_proposed, test, rmse),
+    rmse_main        = map2_dbl(mod_main, test, rmse),
+    rmse_interaction = map2_dbl(mod_interaction, test, rmse)
+  )
+
+cv_results |> 
+  select(starts_with("rmse")) |> 
+  pivot_longer(
+    everything(),
+    names_to = "model",
+    names_prefix = "rmse_",
+    values_to = "rmse"
+  ) |> 
+  mutate(model = fct_inorder(model)) |> 
+  ggplot(aes(x = model, y = rmse)) + geom_violin()
+```
+
+Obviously, the interaction model has the lowest rmse among the three models, and interestingly, my model has a pretty large rmse that I didn't expect...
